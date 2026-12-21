@@ -1,0 +1,40 @@
+name: Collect prices
+
+on:
+  schedule:
+    - cron: "40 2 * * *"   # every day 08:10 IST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find collector (repo files or inside any .zip)
+        run: |
+          find . -maxdepth 3 -name '*.zip' -not -path './.git/*' -exec unzip -q -o {} -d _unzipped \;
+          S=$(find . -name collect_prices.py -not -path './.git/*' | head -n1)
+          if [ -z "$S" ]; then echo "collect_prices.py not found"; exit 1; fi
+          echo "SCRIPT=$S" >> "$GITHUB_ENV"
+
+      - name: Collect
+        env:
+          DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+        run: python3 "$SCRIPT" data
+
+      - name: Commit data
+        run: |
+          git config user.name "price-bot"
+          git config user.email "price-bot@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then
+            echo "no changes"
+          else
+            git commit -m "prices $(date -u +%F) [skip ci]"
+            git push
+          fi
